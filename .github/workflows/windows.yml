@@ -52,7 +52,7 @@ jobs:
           cmd /c "`"$base\moved\update.bat`" `"$base\cfg`""
           if ($LASTEXITCODE) { throw 'update failed' }
           foreach ($f in 'photo_extract.lua','find_edges.py','update.bat','install.ps1','docs\index.html') {
-            if ((Get-FileHash "$base\moved\$f").Hash -ne (Get-FileHash $f).Hash) { Write-Host "$f differs from this version" } else { Write-Host "$f is up to date" } }
+            if ((Get-FileHash "$base\moved\$f").Hash -ne (Get-FileHash $f).Hash) { throw "$f differs from this version" } else { Write-Host "$f is up to date" } }
           if ((Get-Content -Raw "$base\moved\photo_extract.lua").Length -lt 5000) { throw 'not updated' }
           if (Get-ChildItem $env:TEMP -Filter 'photo-extract-update-*') { throw 'left files behind' }
           Write-Host '--- update.bat in a wrong place'
