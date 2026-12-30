@@ -103,11 +103,12 @@ If your settings are not in <code>~/.config/darktable</code>, add the folder: <c
 <li>Choose the settings, explained below, and click <strong>extract photos</strong>.</li>
 <li>When it has finished, open the <strong>collections</strong> panel, choose <strong>tag</strong> and look at <strong>photo extract</strong>.</li>
 </ol>
-<figure><img src="images/panel.jpg" width="480" height="208" style="max-width:420px" alt="The photo extract panel: crop, margin, lens correction first, and the extract photos button." loading="lazy"></figure>
+<figure><img src="images/panel.jpg" width="556" height="426" style="max-width:420px" alt="The photo extract panel: crop, margin, lens correction first, how to mark photos to review, and the extract photos button." loading="lazy"></figure>
 <ul>
 <li><strong>crop:</strong> full or tight.</li>
 <li><strong>margin:</strong> (full only) how many pixels of background to keep around the photo. The default is 10.</li>
 <li><strong>lens correction first:</strong> switches on darktable's lens correction before looking for the edges. It only does this for raw files where lens correction has not been set yet. If you correct the lens yourself, do it before extracting, because doing it afterwards moves the edges slightly.</li>
+<li><strong>mark photos to review:</strong> how to point out photos that need a look, because something was doubtful or no photo was found. Use a tag, a color label, a rating, or any combination.</li>
 </ul>
 <div class="wide"><table>
 <tr><th>Tag</th><th>Meaning</th></tr>
@@ -117,6 +118,7 @@ If your settings are not in <code>~/.config/darktable</code>, add the folder: <c
 </table></div>
 <figure class="shot"><img src="images/review.jpg" width="1200" height="723" alt="The collections panel set to tag, with photo extract, needs review selected. One print is shown." loading="lazy">
 <figcaption>Choosing the tag <strong>needs review</strong> in the collections panel shows only the doubtful photos.</figcaption></figure>
+<p><strong>About the marks:</strong> your own color labels stay, and a rating that was replaced comes back when a later run finds nothing wrong. Take the marks off once you have looked at a photo. darktable may give new pictures 1 star when it imports them, so choose another rating to tell them apart.</p>
 <p><strong>Change the crop or margin later</strong> by selecting the photos and running it again with other settings. This is nearly instant.</p>
 <p><strong>Turned a photo in the lighttable?</strong> Run it again as well. The rotate buttons there turn the photo but leave the crop where it was, which is a fault in darktable (seen in 5.8.0). Running the panel again puts the crop back in place. The <em>orientation</em> module in the darkroom does not have this problem.</p>
 <p>To correct a crop, change <em>crop</em> or <em>rotate and perspective</em> in the darkroom. Don't run the panel on that photo again, because it would replace your correction. Pictures you cropped yourself beforehand are skipped.</p>

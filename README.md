@@ -80,6 +80,8 @@ from its `luarc` file. Your crops stay.
    - **lens correction first (raws):** switches on darktable's lens correction before looking for the edges. It only
      does this for raw files where lens correction has not been set yet. If you correct the lens yourself, do it before
      extracting, because doing it afterwards moves the edges slightly.
+   - **mark photos to review:** how to point out photos that need a look, because something was doubtful or no photo was
+     found. Use a tag, a color label, a rating, or any combination.
 3. Click **extract photos**.
 4. When it has finished, open the **collections** panel, choose **tag**, and look at **photo extract**:
 
@@ -88,6 +90,12 @@ from its `luarc` file. Your crops stay.
 | `done` | All four edges are clear and the result was checked. |
 | `needs review` | Cropped, but something was doubtful. Have a look. |
 | `not found` | No photo was found. The picture was not cropped. |
+
+**About the marks:** your own color labels stay, and a rating that was replaced comes back when a later run finds nothing
+wrong. Take the marks off once you have looked at a photo. If you run the panel again on photos that are still marked,
+they get the kind of mark that is chosen now. darktable may give new pictures 1 star when it imports them, so choose
+another rating to tell them apart. Without the tag, cropped photos that need review are tagged `done`, because the panel
+uses that tag to recognize its own crops.
 
 **Change the crop or margin later:** select the photos and run it again with other settings. This is nearly instant.
 

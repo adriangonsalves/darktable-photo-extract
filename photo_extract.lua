@@ -192,19 +192,57 @@ local function has_tag(image, name)
   return false
 end
 
-local function mark(image, name)
+local function set_tag(image, name)
   for _, n in ipairs({ TAG_DONE, TAG_REVIEW, TAG_FAIL }) do
     local t = dt.tags.find(n)
     if n ~= name and t then image:detach_tag(t) end
   end
-  image:attach_tag(dt.tags.create(name))
+  if name then image:attach_tag(dt.tags.create(name)) end
 end
 
--- options: mode ("full" or "tight"), margin (pixels around the photo for full) and lens (lens correction for raws
--- first). returns how many went which way, and a note for each picture.
+-- photos to look at are marked in the ways chosen in the panel. what was changed is written down next to what was found,
+-- so that it can be taken back when a later run finds nothing wrong
+local function marks_of(base)
+  local m = {}
+  for k, v in (read(base .. ".marks") or ""):gmatch("(%S+) ([^\n]*)\n") do m[k] = v end
+  return m
+end
+
+local function unmark(image, base)
+  local m = marks_of(base)
+  if m.color and image[m.color] then image[m.color] = false end
+  if m.rating then
+    local before, set = m.rating:match("^(%S+) (%S+)$")
+    if image.rating == tonumber(set) then image.rating = tonumber(before) end      -- unless it was rated since
+  end
+  os.remove(base .. ".marks")
+end
+
+-- how: tag (true or false), color ("red", ... or nil), rating (-1 to 5 or nil)
+local function mark(image, base, how, tag)
+  unmark(image, base)
+  local m = {}
+  if how.color and not image[how.color] then image[how.color] = true; m[#m + 1] = "color " .. how.color .. "\n" end
+  if how.rating and image.rating ~= how.rating then
+    m[#m + 1] = "rating " .. math.floor(image.rating) .. " " .. how.rating .. "\n"; image.rating = how.rating
+  end
+  if #m > 0 then write(base .. ".marks", table.concat(m)) end
+  -- the panel recognizes its own crops by a tag, so a cropped photo always has one
+  if how.tag then set_tag(image, tag) else set_tag(image, tag == TAG_REVIEW and TAG_DONE or nil) end
+end
+
+-- is it still marked, or has somebody looked at it and taken the marks off
+local function is_marked(image, base)
+  if has_tag(image, TAG_REVIEW) then return true end
+  local m = marks_of(base)
+  return m.color and image[m.color] or m.rating and image.rating == tonumber(m.rating:match("(%S+)$")) or false
+end
+
+-- options: mode ("full" or "tight"), margin (pixels around the photo for full), lens (lens correction for raws
+-- first) and mark (how to mark photos to look at, see mark() above; only a tag when left out). returns how many went which way, and a note for each picture.
 -- progress(finished, text) is called often; when it returns false, no new pictures are started
 local function process(images, options, progress, dir)
-  local mode, margin = options.mode, options.margin or 10
+  local mode, margin, how = options.mode, options.margin or 10, options.mark or { tag = true }
   local n = { ok = 0, review = 0, fail = 0, skip = 0 }; local notes = {}
   local waiting, checking, todo, done = {}, {}, 0, 0       -- todo: how many are waiting or checking
   local stopped, heard = false, os.time()
@@ -213,8 +251,11 @@ local function process(images, options, progress, dir)
     write(dir .. "/alive", "")
     if progress and not progress(done, text) then stopped = true end
   end
-  local function finish(image, what, why, tag)
-    if tag then mark(image, tag) end
+  local function finish(image, what, why, base)
+    if base then
+      if what == "ok" then unmark(image, base); set_tag(image, TAG_DONE)
+      else mark(image, base, how, what == "review" and TAG_REVIEW or TAG_FAIL) end
+    end
     n[what] = n[what] + 1; done = done + 1; notes[#notes + 1] = { image = image, what = what, why = why or "" }
   end
 
@@ -232,7 +273,7 @@ local function process(images, options, progress, dir)
           a.after = dir .. "/" .. id .. "-after.jpg"; export(a.image, a.after, 1600)
           submit(dir, id, "verify", { id, a.before, a.after, a.base, table.unpack(c) }); checking[id] = a
         else
-          os.remove(a.before); todo = todo - 1; finish(a.image, "fail", r.note, TAG_FAIL)
+          os.remove(a.before); todo = todo - 1; finish(a.image, "fail", r.note, a.base)
         end
         break                                              -- the tables may have changed
       end
@@ -241,8 +282,8 @@ local function process(images, options, progress, dir)
       local r = result(dir, id, "verify")
       if r then
         got = true; checking[id] = nil; todo = todo - 1; os.remove(a.before); os.remove(a.after)
-        if a.found.status == "ok" and r.status == "ok" then finish(a.image, "ok", "", TAG_DONE)
-        else finish(a.image, "review", r.status ~= "ok" and r.note or a.found.note, TAG_REVIEW) end
+        if a.found.status == "ok" and r.status == "ok" then finish(a.image, "ok", "", a.base)
+        else finish(a.image, "review", r.status ~= "ok" and r.note or a.found.note, a.base) end
         break
       end
     end
@@ -256,7 +297,7 @@ local function process(images, options, progress, dir)
       if not collect() then
         if os.time() - heard > 120 then                    -- the edge finder is gone
           for _, t in ipairs({ waiting, checking }) do
-            for id, a in pairs(t) do finish(a.image, a.found and "review" or "fail", "the edge finder stopped", a.found and TAG_REVIEW or TAG_FAIL) end
+            for id, a in pairs(t) do finish(a.image, a.found and "review" or "fail", "the edge finder stopped", a.base) end
           end
           waiting, checking, todo = {}, {}, 0; return
         end
@@ -279,7 +320,9 @@ local function process(images, options, progress, dir)
     if known then
       -- found before: only change the crop
       tell("changing " .. image.filename)
-      if set_crop(image, dir, known, crop_for(known, mode, margin, known.now)) then finish(image, "ok", "changed to " .. mode)
+      if set_crop(image, dir, known, crop_for(known, mode, margin, known.now)) then
+        if is_marked(image, base) then finish(image, "review", "changed to " .. mode .. ", still marked for review", base)
+        else finish(image, "ok", "changed to " .. mode) end
       else finish(image, "fail", "settings could not be applied") end
     else
       -- cropped by this script, but it has to be done again
@@ -340,6 +383,20 @@ local lens = dt.new_widget("check_button") {
   value = dt.preferences.read("photo_extract", "lens", "bool"),
   clicked_callback = function(w) dt.preferences.write("photo_extract", "lens", "bool", w.value) end }
 
+-- how to mark photos that need a look. any combination works
+local COLORS, RATINGS = { "red", "yellow", "green", "blue", "purple" }, { -1, 1, 2, 3, 4, 5 }
+local function choice(name, first, label, tooltip, ...)
+  local saved = tonumber(dt.preferences.read("photo_extract", name, "string")) or first
+  return dt.new_widget("combobox") {
+    label = label, tooltip = tooltip, value = saved,
+    changed_callback = function(w) dt.preferences.write("photo_extract", name, "string", tostring(w.selected)) end, ... }
+end
+local mark_label = dt.new_widget("section_label") { label = "mark photos to review" }
+local mark_tag = choice("mark_tag", 1, "tag", "adds the tag photo extract|needs review, or photo extract|not found", "yes", "no")
+local mark_color = choice("mark_color", 1, "color label", "adds this color label", "none", table.unpack(COLORS))
+local mark_rating = choice("mark_rating", 1, "rating", "sets this rating. the one before comes back when a later run finds nothing wrong",
+  "unchanged", "rejected", "1 star", "2 stars", "3 stars", "4 stars", "5 stars")
+
 local button = dt.new_widget("button") {
   label = "extract photos",
   tooltip = "straighten and crop the selected pictures. pictures that are already cropped or straightened are skipped",
@@ -351,7 +408,8 @@ local button = dt.new_widget("button") {
     local keep = math.floor(margin.value + .5); dt.preferences.write("photo_extract", "margin", "string", tostring(keep))
     local stop = false
     local job = dt.gui.create_job("extracting photos", true, function(j) stop = true; j.valid = false end)
-    local ok, n = pcall(M.process, images, { mode = mode.value, margin = keep, lens = lens.value }, function(done, text)
+    local ok, n = pcall(M.process, images, { mode = mode.value, margin = keep, lens = lens.value,
+      mark = { tag = mark_tag.selected == 1, color = COLORS[mark_color.selected - 1], rating = RATINGS[mark_rating.selected - 1] } }, function(done, text)
       if stop then status.label = "stopping: finishing the photos already started"; return false end
       job.percent = done / #images; status.label = string.format("%d of %d done, %s", done, #images, text); return true
     end)
@@ -370,7 +428,7 @@ local function install()
   M.installed = true
   dt.register_lib("photo_extract", "photo extract", true, false,
     { [dt.gui.views.lighttable] = { "DT_UI_CONTAINER_PANEL_RIGHT_CENTER", 90 } },
-    dt.new_widget("box") { orientation = "vertical", mode, margin, lens, button, status }, nil, nil)
+    dt.new_widget("box") { orientation = "vertical", mode, margin, lens, mark_label, mark_tag, mark_color, mark_rating, button, status }, nil, nil)
   show_margin(mode)         -- after the panel is built, which shows everything in it
 end
 
@@ -382,6 +440,7 @@ else
 end
 
 M.button, M.mode, M.margin, M.lens = button, mode, margin, lens
+M.mark_tag, M.mark_color, M.mark_rating = mark_tag, mark_color, mark_rating
 
 -- for darktable's script manager: switching the script off hides the panel
 local function visible(on) if M.installed then dt.gui.libs["photo_extract"].visible = on end end
