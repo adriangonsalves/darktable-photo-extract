@@ -71,9 +71,11 @@ return script_data
   # darktable's built-in script manager runs luarc when it starts
   $luarc = Join-Path $Config 'luarc'
   $text = if (Test-Path -LiteralPath $luarc) { [IO.File]::ReadAllText($luarc) } else { '' }
-  if (-not $text.Contains('photo_extract.lua')) {
-    if ($text -and -not $text.EndsWith("`n")) { $text += "`n" }
-    [IO.File]::WriteAllText($luarc, $text + $start + "`n", $plain)
-  }
+  # an earlier line may point to another folder
+  $lines = @($text -split "`r?`n" | Where-Object { $_ -notmatch '^\s*dofile\s*\(.*photo_extract\.lua' })
+  $text = ($lines -join "`n").TrimEnd("`n")
+  if ($text) { $text += "`n" }
+  [IO.File]::WriteAllText($luarc, $text + $start + "`n", $plain)
   Write-Host "Done. Restart darktable: 'photo extract' is in the right panel of the lighttable."
 }
+exit 0

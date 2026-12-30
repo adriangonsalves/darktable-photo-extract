@@ -41,6 +41,24 @@ jobs:
           Get-Content "$base\cfg\luarc"
           if (-not (Test-Path "$base\tool\venv\Scripts\pythonw.exe")) { throw 'no pythonw' }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\José" | Out-Null
+          Write-Host '--- the same settings with the panel in another folder, and a line of somebody else'
+          Add-Content "$base\cfg\luarc" '-- mine'
+          Copy-Item -Recurse . "$base\moved"; Remove-Item -Recurse -Force "$base\moved\.git"
+          cmd /c "`"$base\moved\install.bat`" `"$base\cfg`""
+          $l = @(Get-Content "$base\cfg\luarc"); $l
+          if ($LASTEXITCODE -or $l.Count -ne 2 -or $l[0] -ne '-- mine' -or $l[1] -notmatch '/moved/photo_extract.lua') { throw 'luarc is wrong' }
+          Write-Host '--- update an old version'
+          Set-Content "$base\moved\photo_extract.lua" '-- old'; Set-Content "$base\moved\find_edges.py" '# old'
+          cmd /c "`"$base\moved\update.bat`" `"$base\cfg`""
+          if ($LASTEXITCODE) { throw 'update failed' }
+          foreach ($f in 'photo_extract.lua','find_edges.py','update.bat','install.ps1','docs\index.html') {
+            if ((Get-FileHash "$base\moved\$f").Hash -ne (Get-FileHash $f).Hash) { Write-Host "$f differs from this version" } else { Write-Host "$f is up to date" } }
+          if ((Get-Content -Raw "$base\moved\photo_extract.lua").Length -lt 5000) { throw 'not updated' }
+          if (Get-ChildItem $env:TEMP -Filter 'photo-extract-update-*') { throw 'left files behind' }
+          Write-Host '--- update.bat in a wrong place'
+          New-Item -ItemType Directory "$base\alone" | Out-Null; Copy-Item update.bat "$base\alone"
+          cmd /c "`"$base\alone\update.bat`" `"$base\cfg`""
+          if ($LASTEXITCODE -ne 1 -or (Get-ChildItem "$base\alone").Count -ne 1) { throw 'should have refused' }
           cmd /c "`"$base\tool\install.bat`" `"$env:RUNNER_TEMP\José`""
           if ($LASTEXITCODE -ne 1) { throw 'should have refused this folder' }
           $global:LASTEXITCODE = 0

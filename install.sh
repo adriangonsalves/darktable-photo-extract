@@ -43,9 +43,9 @@ LUA
 else
   # darktable's built-in script manager runs luarc when it starts
   touch "$config/luarc"
-  if ! grep -qF "photo_extract.lua" "$config/luarc"; then
-    [ -s "$config/luarc" ] && [ -n "$(tail -c1 "$config/luarc")" ] && echo >> "$config/luarc"
-    echo "$start" >> "$config/luarc"
-  fi
+  # an earlier line may point to another folder
+  rest="$(grep -vE '^[[:space:]]*dofile[[:space:]]*\(.*photo_extract\.lua' "$config/luarc" || true)"
+  { [ -z "$rest" ] || printf '%s\n' "$rest"; printf '%s\n' "$start"; } > "$config/luarc.new"
+  cat "$config/luarc.new" > "$config/luarc"; rm "$config/luarc.new"
   echo "Done. Restart darktable: 'photo extract' is in the right panel of the lighttable."
 fi

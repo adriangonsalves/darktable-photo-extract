@@ -63,10 +63,12 @@ A small black window appears for a moment each time you click **extract photos**
 
 ## Update, move or remove
 
-**Update:** run `git pull`, or download the files again and replace the old ones, then restart darktable.
+**Update on Windows:** close darktable and double-click **update.bat** in the panel's folder. It downloads the latest
+version, replaces the files and runs the installer.
 
-**Move the folder:** run the installer again from the new place. If your settings use `luarc`, first delete the old line
-that contains `photo_extract.lua`.
+**Update on macOS and Linux:** run `git pull`, then restart darktable.
+
+**Move the folder:** run the installer again from the new place. darktable then uses that folder.
 
 **Remove:** delete `lua/contrib/photo_extract.lua` from darktable's settings folder, or the `photo_extract.lua` line
 from its `luarc` file. Your crops stay.
@@ -216,6 +218,7 @@ seconds on a laptop.
 - `photo_extract.lua`: the panel in darktable
 - `find_edges.py`: finds the edges and works out the settings
 - `install.sh`, `install.bat` and `install.ps1`: set up Python and add the panel
+- `update.bat`: gets the latest version on Windows
 - `tests/` and `.github/`: the automatic test on Windows
 - `docs/`: the web page
 
