@@ -4,7 +4,8 @@
 
 local dt = require "darktable"
 
-local TOOL = os.getenv("PHOTO_EXTRACT_DIR") or debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")
+local TOOL = os.getenv("PHOTO_EXTRACT_DIR") or debug.getinfo(1, "S").source:match("^@(.*)[/\\][^/\\]*$")
+local WINDOWS = dt.configuration.running_os == "windows"
 local STORE = dt.configuration.config_dir .. "/photo_extract/v3"   -- a new folder makes the panel find every photo afresh
 local AHEAD = 5         -- exported pictures that may wait for the edge finder
 local TIGHT = 10         -- pixels that tight goes inside the edge
@@ -29,10 +30,21 @@ end
 -- the edge finder runs next to darktable, so that it can work while the next picture is exported
 local function start_finder()
   local dir = string.format("%s/photo-extract-%d-%d", dt.configuration.tmp_dir, os.time(), math.random(1, 999999))
-  dt.control.execute("mkdir -p " .. quote(dir) .. " " .. quote(STORE))
+  if WINDOWS then
+    -- cmd can't run a line with several quoted parts, so the commands go into a file. chcp is for letters like é in paths
+    local function q(s) return '"' .. s:gsub("/", "\\"):gsub("%%", "%%%%") .. '"' end
+    local bat = dir .. ".bat"
+    write(bat, table.concat({ "@echo off", "chcp 65001>nul", "mkdir " .. q(dir), "if not exist " .. q(STORE) .. " mkdir " .. q(STORE),
+      'start "" ' .. table.concat({ q(TOOL .. "/venv/Scripts/pythonw.exe"), q(TOOL .. "/find_edges.py"), "serve", q(dir), q(STORE .. "/error.txt") }, " "),
+      "" }, "\n"))
+    dt.control.execute('""' .. bat:gsub("/", "\\") .. '""')
+    os.remove(bat)
+  else
+    dt.control.execute("mkdir -p " .. quote(dir) .. " " .. quote(STORE))
+    dt.control.execute(table.concat({ quote(TOOL .. "/venv/bin/python"), quote(TOOL .. "/find_edges.py"), "serve", quote(dir),
+                                      quote(STORE .. "/error.txt"), ">/dev/null 2>&1 &" }, " "))
+  end
   write(dir .. "/alive", "")
-  dt.control.execute(table.concat({ quote(TOOL .. "/venv/bin/python"), quote(TOOL .. "/find_edges.py"), "serve", quote(dir),
-                                    ">/dev/null 2>", quote(STORE .. "/error.txt"), "&" }, " "))
   return dir
 end
 

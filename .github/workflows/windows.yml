@@ -1,0 +1,54 @@
+name: windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [windows]
+permissions:
+  contents: read
+jobs:
+  panel:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install darktable
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download release-5.8.0 --repo darktable-org/darktable --pattern 'darktable-*-win64.exe' --dir "$env:RUNNER_TEMP"
+          $f = Get-ChildItem "$env:RUNNER_TEMP\darktable-*-win64.exe"
+          Start-Process $f.FullName -ArgumentList '/S' -Wait
+          Get-ChildItem 'C:\Program Files\darktable\bin\darktable.exe' | Select-Object FullName, Length
+      - name: Install the panel in folders with awkward names
+        shell: pwsh
+        run: |
+          $base = "$env:RUNNER_TEMP\photo extract (test)"
+          New-Item -ItemType Directory -Force "$base\cfg","$base\cache","$base\pics","$base\out","$base\tmp dir" | Out-Null
+          Copy-Item -Recurse . "$base\tool"
+          cmd /c "`"$base\tool\install.bat`" `"$base\cfg`""
+          if ($LASTEXITCODE) { exit 1 }
+          cmd /c "`"$base\tool\install.bat`" `"$base\cfg`""
+          Get-Content "$base\cfg\luarc"
+          if (-not (Test-Path "$base\tool\venv\Scripts\pythonw.exe")) { throw 'no pythonw' }
+      - name: Run the panel in darktable
+        shell: pwsh
+        run: |
+          $base = "$env:RUNNER_TEMP\photo extract (test)"
+          & "$base\tool\venv\Scripts\python.exe" -c "import sys; from PIL import Image; im=Image.open(r'docs\images\print.jpg').resize((3000,2000)); b=sys.argv[1]; im.save(b+r'\one.jpg',quality=93); im.transpose(Image.Transpose.ROTATE_180).save(b+r'\two.jpg',quality=93); e=Image.Exif(); e[0x112]=6; im.save(b+r'\turned.jpg',quality=93,exif=e); Image.new('RGB',(3000,2000),(150,150,150)).save(b+r'\empty.jpg')" "$base\pics"
+          (Get-Content "$base\cfg\luarc") -replace '^dofile', 'PANEL = dofile' | Set-Content "$base\cfg\luarc"
+          $env:PE_OUT = "$base\out"; $env:TMP = "$base\tmp dir"; $env:TEMP = $env:TMP
+          $env:PE_PICTURES = ('one','two','turned','empty' | ForEach-Object { "$base\pics\$_.jpg" }) -join ';'
+          $lua = "dofile('" + ("$base\tool\tests\run_in_darktable.lua" -replace '\\','/') + "')"
+          $a = "--configdir `"$base\cfg`" --cachedir `"$base\cache`" --library :memory: --conf write_sidecar_files=never --disable-opencl -d lua --luacmd `"$lua`""
+          $p = Start-Process 'C:\Program Files\darktable\bin\darktable.exe' -ArgumentList $a -PassThru
+          if (-not $p.WaitForExit(300000)) { Write-Host 'darktable did not finish'; Stop-Process $p -Force }
+          Get-Content "$base\out\log.txt" -ErrorAction SilentlyContinue
+          Get-Content "$base\cfg\photo_extract\v3\error.txt" -ErrorAction SilentlyContinue
+          Write-Host 'left behind:'; Get-ChildItem $env:TEMP | Select-Object -ExpandProperty Name
+          Get-ChildItem "$env:LOCALAPPDATA\Microsoft\Windows\INetCache\darktable","$env:USERPROFILE\Documents\Darktable" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName; Get-Content $_.FullName -Tail 40 }
+          Copy-Item "$base\out" out -Recurse
+          if (-not (Select-String -Quiet 'finished true' out\log.txt)) { exit 1 }
+          if ((Select-String 'RESULT' out\log.txt | Where-Object { $_ -match 'ok (\d+) review (\d+) fail 1 skip 0' -and [int]$Matches[1] + [int]$Matches[2] -eq 3 }).Count -ne 3) { Write-Host 'not the expected result'; exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: results, path: out, if-no-files-found: ignore }

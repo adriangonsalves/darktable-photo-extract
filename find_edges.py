@@ -2,7 +2,7 @@
 """Find the photo or document in each picture and work out the darktable settings
 (rotate and perspective + crop) that flatten it.
 
-  find_edges.py serve <folder>
+  find_edges.py serve <folder> <error file>
       works on one picture after another while darktable exports the next:
         <id>.detect.job    id, exported picture, orientation (-1 = from the file), original file, file to write
         <id>.verify.job    id, picture before, picture after, file written by detect, the crop that was set (4 numbers)
@@ -20,7 +20,7 @@ the file detect writes has one line for each thing found:
   unsure       1 if the photo should be reviewed
   size         width and height of the exported picture
 """
-import io, os, shutil, subprocess, sys, time
+import io, os, re, shutil, subprocess, sys, time, traceback
 from concurrent.futures import ProcessPoolExecutor
 import cv2
 import numpy as np
@@ -345,15 +345,37 @@ def unflip(p, o, w, h):
     if o & 1: p[:, 1] = h - 1 - p[:, 1]
     return p
 
+BITS = {0: 0, 1: 0, 2: 2, 3: 3, 4: 1, 5: 4, 6: 5, 7: 7, 8: 6}        # camera's orientation tag to darktable's bits
+
+def read_orientation(path):
+    """the orientation tag of the picture itself, or None"""
+    with open(path, 'rb') as f: d = f.read(1 << 20)
+    # canon cr3 keeps it in a box called CMT1, jpeg, heif and raf after the word Exif, other raws at the start
+    at = [d.find(b'CMT1') + 4] if b'CMT1' in d else [m.end() for m in re.finditer(b'Exif\0\0', d)] + [0]
+    for t in at:
+        end = {b'II': 'little', b'MM': 'big'}.get(d[t:t + 2])
+        if end is None: continue
+        num = lambda i, n: int.from_bytes(d[t + i:t + i + n], end)
+        ifd = num(4, 4)
+        for i in range(min(num(ifd, 2), 200)):
+            if num(ifd + 2 + 12 * i, 2) == 0x112: return num(ifd + 2 + 12 * i + 8, 2)
+        return 1
+    return 1 if d[:3] in (b'\xff\xd8\xff', b'\x89PN') else None      # nothing to say about it
+
 def file_orientation(path):
-    """orientation bits from the camera's own tag, or None"""
+    """darktable's orientation bits for a picture, or None"""
     val = None
-    for tool in ('exiftool', '/opt/homebrew/bin/exiftool', '/usr/local/bin/exiftool'):
-        try: val = subprocess.run([tool, '-n', '-s3', '-IFD0:Orientation', path], capture_output=True, text=True).stdout.strip()
-        except OSError: continue
-        break
-    if val is None: return None
-    return {'': 0, '1': 0, '2': 2, '3': 3, '4': 1, '5': 4, '6': 5, '7': 7, '8': 6}.get(val)
+    try: val = read_orientation(path)
+    except OSError: pass
+    if val is None:
+        for tool in ('exiftool', '/opt/homebrew/bin/exiftool', '/usr/local/bin/exiftool'):
+            try:
+                val = subprocess.run([tool, '-n', '-s3', '-IFD0:Orientation', path], capture_output=True, text=True,
+                                     creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout.strip()
+                val = int(val) if val.isdigit() else 1
+            except OSError: continue
+            break
+    return BITS.get(val)
 
 def settings(found, w, h, o):
     """w, h: size of the exported picture, which is after darktable's own orientation step"""
@@ -426,7 +448,10 @@ def serve(folder):
         while not os.path.exists(folder + '/stop') and age() < ABANDONED:
             for name in sorted(os.listdir(folder)):
                 if not name.endswith('.job'): continue
-                row = open(f'{folder}/{name}', encoding='utf-8').read().rstrip('\n').split('\t'); os.remove(f'{folder}/{name}')
+                try:
+                    with open(f'{folder}/{name}', encoding='utf-8') as f: row = f.read().rstrip('\n').split('\t')
+                    os.remove(f'{folder}/{name}')
+                except PermissionError: continue      # on windows, a virus scanner may hold it for a moment
                 running[ex.submit(detect_one if name.endswith('.detect.job') else verify_one, row)] = name[:-4]
             for f in [f for f in running if f.done()]:
                 name = running.pop(f)
@@ -439,5 +464,9 @@ def serve(folder):
     if os.path.basename(folder).startswith('photo-extract-'): shutil.rmtree(folder, ignore_errors=True)
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3 or sys.argv[1] != 'serve': sys.exit(__doc__)
-    serve(sys.argv[2])
+    if len(sys.argv) != 4 or sys.argv[1] != 'serve': sys.exit(__doc__)
+    try: os.remove(sys.argv[3])
+    except OSError: pass
+    try: serve(sys.argv[2])
+    except Exception:
+        with open(sys.argv[3], 'w', encoding='utf-8') as f: traceback.print_exc(file=f)
