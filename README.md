@@ -8,7 +8,7 @@ It is made for old prints photographed with a camera: select hundreds, click onc
 - **No copies.** It fills in darktable's own *rotate and perspective* and *crop* modules. Your raws stay raw,
   and you can change or undo every crop in the darkroom.
 - **Any background.** Plain card, a table or a patterned book cover.
-- **Two crops.** *Full* keeps the whole photo with a thin strip of background. *Tight* shows no background.
+- **Two crops.** *Full* keeps the whole photo with as much background as you like. *Tight* shows no background.
 - **It says when it is unsure.** Doubtful photos are tagged for review.
 - **Nothing leaves your computer.** There is no AI model and no online service.
 
@@ -50,9 +50,14 @@ from its `luarc` file. Your crops stay.
 
 ## Use
 
-1. If you want lens correction, switch it on first. Doing it afterwards moves the edges slightly.
-2. Select the pictures in the lighttable. Each should show **one** photo or document.
-3. Choose **full** or **tight** and click **extract photos**.
+1. Select the pictures in the lighttable. Each should show **one** photo or document.
+2. Choose the settings:
+   - **crop:** *full* or *tight*.
+   - **margin for full:** how many pixels of background to keep around the photo. The default is 10.
+   - **lens correction first (raws):** switches on darktable's lens correction before looking for the edges. It only
+     does this for raw files where lens correction has not been set yet. If you correct the lens yourself, do it before
+     extracting, because doing it afterwards moves the edges slightly.
+3. Click **extract photos**.
 4. When it has finished, open the **collections** panel, choose **tag**, and look at **photo extract**:
 
 | Tag | Meaning |
@@ -61,7 +66,11 @@ from its `luarc` file. Your crops stay.
 | `needs review` | Cropped, but something was doubtful. Have a look. |
 | `not found` | No photo was found. The picture was not cropped. |
 
-**Switch between full and tight:** select the photos and run it again with the other choice. This is nearly instant.
+**Change the crop or margin later:** select the photos and run it again with other settings. This is nearly instant.
+
+**Turned a photo in the lighttable?** Run it again as well. The rotate buttons there turn the photo but leave the crop
+where it was, which is a fault in darktable (seen in 5.8.0). Running the panel again puts the crop back in place. The
+*orientation* module in the darkroom does not have this problem.
 
 **Correct a crop:** change *crop* or *rotate and perspective* in the darkroom. Don't run the panel on that photo again,
 because it would replace your correction.
@@ -80,7 +89,7 @@ because it would replace your correction.
 
 ## How it works
 
-`photo_extract.lua` runs inside darktable and `extract_corners.py` runs next to it. While darktable exports one
+`photo_extract.lua` runs inside darktable and `find_edges.py` runs next to it. While darktable exports one
 picture, the edge finder works on the ones before it.
 
 ### 1. Export
@@ -115,9 +124,8 @@ It solves for the five *rotate and perspective* settings (rotation, two lens shi
 four corners into a rectangle. The proportions come from the average length of opposite sides. The crop is then set
 from the bent sides:
 
-- **Full:** outside the outermost point of each side, plus about 0.2 % of the picture's width. This is three times as
-  much for doubtful photos.
-- **Tight:** inside the innermost point of each side, by the same distance.
+- **Full:** outside the outermost point of each side, by the margin you chose. Doubtful photos get 20 pixels more.
+- **Tight:** 10 pixels inside the innermost point of each side.
 
 The settings are applied as a temporary darktable style, which is deleted afterwards.
 
@@ -160,8 +168,8 @@ seconds on a laptop.
 
 - **Exports:** in a `photo-extract-…` folder in the system's temporary folder. Each is deleted once its photo is
   finished, and the folder goes at the end. If darktable is closed or crashes, it is removed after about 5 minutes.
-- **Found settings:** in `photo_extract` in darktable's settings folder. They are small and make switching between full
-  and tight quick. If you delete them, the photos are searched again.
+- **Found settings:** in `photo_extract` in darktable's settings folder. They are small and make changing the crop
+  or margin quick. If you delete them, the photos are searched again.
 - **Your crops:** in darktable's library and `.xmp` files, like any other edit.
 
 ## Something went wrong?
@@ -169,13 +177,13 @@ seconds on a laptop.
 | What you see | What to try |
 |---|---|
 | The panel is missing | Switch it on in the **scripts** panel. Start darktable with `darktable -d lua` to see messages. |
-| Everything is "not found", "the edge finder stopped" | Run `./install.sh` again, then look at `photo_extract/v2/error.txt` in the settings folder. |
+| Everything is "not found", "the edge finder stopped" | Run `./install.sh` again, then look at `photo_extract/v3/error.txt` in the settings folder. |
 | A photo is skipped | It already has a crop or perspective correction. Switch that off first. |
 
 ## Files
 
 - `photo_extract.lua`: the panel in darktable
-- `extract_corners.py`: finds the edges and works out the settings
+- `find_edges.py`: finds the edges and works out the settings
 - `install.sh`: sets up Python and adds the panel
 - `docs/`: the web page
 

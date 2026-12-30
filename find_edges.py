@@ -2,18 +2,25 @@
 """Find the photo or document in each picture and work out the darktable settings
 (rotate and perspective + crop) that flatten it.
 
-  extract_corners.py detect <jobs.tsv> <results.tsv>
-      jobs:    id, exported picture, flip orientation (-1 = from the file), original file, style files to
-               write, without the -full.dtstyle or -tight.dtstyle at the end
-      results: id, ok|review|fail, note
-  extract_corners.py verify <jobs.tsv> <results.tsv>
-      jobs:    id, picture before, picture after, style file with its mode
-  extract_corners.py serve <folder>
-      the same, one picture at a time: takes <id>.detect.job and <id>.verify.job files from the folder and
-      leaves <id>.detect.result and <id>.verify.result. ends when a file called stop appears, or when nobody has
-      touched the file called alive for a while. it removes the folder and everything in it
+  find_edges.py serve <folder>
+      works on one picture after another while darktable exports the next:
+        <id>.detect.job    id, exported picture, orientation (-1 = from the file), original file, file to write
+        <id>.verify.job    id, picture before, picture after, file written by detect, the crop that was set (4 numbers)
+      and answers with <id>.detect.result or <id>.verify.result: id, ok|review|fail, note.
+      ends when a file called stop appears, or when nobody has touched the file called alive for a while. it removes
+      the folder and everything in it
+
+the file detect writes has one line for each thing found:
+  ashift       rotation, lens shift (vertical), lens shift (horizontal), shear, aspect
+  outer        left, top, right, bottom of the crop that just contains the photo, from 0 to 1
+  inner        the same for the crop that shows no background
+  pixel        the size of one pixel on that scale, across and down
+  orientation  how the picture was turned when it was measured, in darktable's bits
+  auto         1 if that came from the file, 0 if it was set in darktable
+  unsure       1 if the photo should be reviewed
+  size         width and height of the exported picture
 """
-import io, json, os, shutil, struct, subprocess, sys, time
+import io, os, shutil, subprocess, sys, time
 from concurrent.futures import ProcessPoolExecutor
 import cv2
 import numpy as np
@@ -24,7 +31,6 @@ MIN_SCORE = .50     # outlines weaker than this are not used
 SURE_SCORE = .60    # and below this they are marked for review
 MIN_LEAD = .02      # distance to the next best, clearly different outline
 MIN_SEEN = .55      # share of every side where the exact edge must be visible
-MARGIN = .0019       # distance from the edge, share of the picture width (10 px at 5472)
 WORKERS = 4
 ABANDONED = 300     # seconds without a sign of life from darktable before cleaning up
 
@@ -349,9 +355,9 @@ def file_orientation(path):
     if val is None: return None
     return {'': 0, '1': 0, '2': 2, '3': 3, '4': 1, '5': 4, '6': 5, '7': 7, '8': 6}.get(val)
 
-def settings(found, w, h, o, mode, unsure):
+def settings(found, w, h, o):
     """w, h: size of the exported picture, which is after darktable's own orientation step"""
-    q, agree, edges = found
+    q, _, edges = found
     bw, bh = (h, w) if o & 4 else (w, h)
     qb = order(unflip(q, o, bw, bh))
     e = [np.linalg.norm(qb[(i + 1) % 4] - qb[i]) for i in range(4)]
@@ -360,27 +366,17 @@ def settings(found, w, h, o, mode, unsure):
     M, size = homography(p, bw, bh)
     E = [flip(apply(M, unflip(c, o, bw, bh)), o, *size) for c in edges]
     fw, fh = size[::-1] if o & 4 else size
-    l, t, r, b = E[3][:, 0], E[0][:, 1], E[1][:, 0], E[2][:, 1]; m = MARGIN * w
-    if mode == 'full':
-        if unsure: m *= 3
-        box = l.min() - m, t.min() - m, r.max() + m, b.max() + m
-    else:
-        box = l.max() + m, t.max() + m, r.min() - m, b.min() - m
-    box = np.clip(np.array(box) / [fw, fh, fw, fh], 0, 1)
-    return dict(ashift=[float(x) for x in p], crop=[float(x) for x in box], orientation=o, before=[w, h])
+    l, t, r, b = E[3][:, 0], E[0][:, 1], E[1][:, 0], E[2][:, 1]; scale = np.array([fw, fh, fw, fh])
+    return dict(ashift=p, outer=np.array([l.min(), t.min(), r.max(), b.max()]) / scale,
+                inner=np.array([l.max(), t.max(), r.min(), b.min()]) / scale, pixel=[1 / fw, 1 / fh], orientation=[o], size=[w, h])
 
-def style(name, s):
-    rot, sv, sh, shear, asp = s['ashift']; c = s['crop']
-    # params version 5 of rotate and perspective and version 3 of crop
-    a = struct.pack('<8f2i4f200fi8f', rot, sv, sh, shear, 28., 1., 0., asp, 1, 0, 0., 1., 0., 1., *[0.] * 200, 0, *[0.] * 8)
-    k = struct.pack('<4f2i', *c, -1, -1)
-    def plugin(num, ver, op, data):
-        return (f'<plugin><num>{num}</num><module>{ver}</module><operation>{op}</operation><op_params>{data.hex()}</op_params>'
-                '<enabled>1</enabled><blendop_params></blendop_params><blendop_version>0</blendop_version>'
-                '<multi_priority>0</multi_priority><multi_name></multi_name><multi_name_hand_edited>0</multi_name_hand_edited></plugin>')
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n<darktable_style version="1.0"><info><name>' + name
-            + '</name><description>photo extract</description></info><style>'
-            + plugin(0, 5, 'ashift', a) + plugin(1, 3, 'crop', k) + '</style></darktable_style>\n')
+def save(path, s):
+    with open(path + '.new', 'w') as f:
+        for k, v in s.items(): f.write(k + ' ' + ' '.join('%.9g' % x for x in v) + '\n')
+    os.replace(path + '.new', path)
+
+def restore(path):
+    return {l.split()[0]: [float(x) for x in l.split()[1:]] for l in open(path) if l.strip()}
 
 # ---------------------------------------------------------------- jobs
 
@@ -394,23 +390,20 @@ def detect_one(job):
         if o < 0:
             o = file_orientation(original)
             if o is None: o = 0; why.append('orientation unknown')
-        for mode in ('full', 'tight'):
-            s = settings(found, w, h, o, mode, bool(why))
-            if s is None: return id_, 'fail', 'outside what rotate and perspective can do'
-            out = f'{base}-{mode}.dtstyle'
-            with open(out + '.json', 'w') as f: json.dump(dict(s, corners=found[0].tolist()), f)
-            with open(out, 'w') as f: f.write(style(os.path.basename(out)[:-8], s))
+        s = settings(found, w, h, o)
+        if s is None: return id_, 'fail', 'outside what rotate and perspective can do'
+        save(base, dict(s, auto=[int(orient) < 0], unsure=[bool(why)]))
         return id_, 'review' if why else 'ok', ', '.join(why)
     except Exception as e:
         return id_, 'fail', f'{type(e).__name__}: {e}'.replace('\t', ' ').replace('\n', ' ')[:200]
 
 def verify_one(job):
     """does darktable's result show what the settings were meant to show?"""
-    id_, before, after, out = job
+    id_, before, after, out = job[:4]
     try:
-        s = json.load(open(out + '.json')); a, b = load(before), load(after); o = s['orientation']; w, h = s['before']
+        s = restore(out); a, b = load(before), load(after); o = int(s['orientation'][0]); w, h = (int(x) for x in s['size'])
         bw, bh = (h, w) if o & 4 else (w, h); M, size = homography(s['ashift'], bw, bh)
-        fw, fh = size[::-1] if o & 4 else size; c = np.array(s['crop']) * [fw, fh, fw, fh]
+        fw, fh = size[::-1] if o & 4 else size; c = np.array([float(x) for x in job[4:8]]) * [fw, fh, fw, fh]
         W_, H_ = 480, max(8, round(480 * (c[3] - c[1]) / (c[2] - c[0])))
         real = b.shape[1] / b.shape[0]; want = (c[2] - c[0]) / (c[3] - c[1])
         if abs(real / want - 1) > .01: return id_, 'review', 'darktable gave a different shape than planned'
@@ -445,11 +438,6 @@ def serve(folder):
         ex.shutdown(cancel_futures=True)
     if os.path.basename(folder).startswith('photo-extract-'): shutil.rmtree(folder, ignore_errors=True)
 
-def main():
-    if sys.argv[1] == 'serve': return serve(sys.argv[2])
-    kind, jobs, results = sys.argv[1:4]
-    rows = [l.rstrip('\n').split('\t') for l in open(jobs, encoding='utf-8') if l.strip()]
-    with ProcessPoolExecutor(min(WORKERS, max(1, len(rows)))) as ex, open(results, 'w', encoding='utf-8') as f:
-        for r in ex.map(detect_one if kind == 'detect' else verify_one, rows): f.write('\t'.join(r) + '\n')
-
-if __name__ == '__main__': main()
+if __name__ == '__main__':
+    if len(sys.argv) != 3 or sys.argv[1] != 'serve': sys.exit(__doc__)
+    serve(sys.argv[2])

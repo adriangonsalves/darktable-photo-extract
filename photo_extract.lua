@@ -1,12 +1,14 @@
 --[[ photo extract: find the photo or document in each selected picture, then straighten and crop it
      with darktable's own rotate and perspective and crop modules. nothing is copied and the settings
-     stay editable. the edges are found by extract_corners.py, which has to be in the same folder as this file ]]
+     stay editable. the edges are found by find_edges.py, which has to be in the same folder as this file ]]
 
 local dt = require "darktable"
 
 local TOOL = os.getenv("PHOTO_EXTRACT_DIR") or debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")
-local STORE = dt.configuration.config_dir .. "/photo_extract/v2"   -- a new folder makes the panel find every photo afresh
+local STORE = dt.configuration.config_dir .. "/photo_extract/v3"   -- a new folder makes the panel find every photo afresh
 local AHEAD = 5         -- exported pictures that may wait for the edge finder
+local TIGHT = 10         -- pixels that tight goes inside the edge
+local UNSURE = 20        -- extra pixels for full when the edges are doubtful
 -- a photo that already uses one of these is left alone
 local BUSY = { ashift = true, crop = true, clipping = true, borders = true, enlargecanvas = true }
 local TAG_DONE, TAG_REVIEW, TAG_FAIL = "photo extract|done", "photo extract|needs review", "photo extract|not found"
@@ -29,7 +31,7 @@ local function start_finder()
   local dir = string.format("%s/photo-extract-%d-%d", dt.configuration.tmp_dir, os.time(), math.random(1, 999999))
   dt.control.execute("mkdir -p " .. quote(dir) .. " " .. quote(STORE))
   write(dir .. "/alive", "")
-  dt.control.execute(table.concat({ quote(TOOL .. "/venv/bin/python"), quote(TOOL .. "/extract_corners.py"), "serve", quote(dir),
+  dt.control.execute(table.concat({ quote(TOOL .. "/venv/bin/python"), quote(TOOL .. "/find_edges.py"), "serve", quote(dir),
                                     ">/dev/null 2>", quote(STORE .. "/error.txt"), "&" }, " "))
   return dir
 end
@@ -58,7 +60,8 @@ local function key(image)
   return string.format("photo-extract-%012x", math.floor(h))
 end
 
--- is a module in use that would get in the way, and how has the picture been turned
+-- is a module in use that would get in the way, how has the picture been turned, is the crop one of ours,
+-- and has lens correction been set (on or off)
 local function inspect(image, dir)
   if not image.is_altered then return nil, -1 end
   local name = key(image) .. "-edit"
@@ -69,13 +72,16 @@ local function inspect(image, dir)
   dt.styles.export(style, dir, true); dt.styles.delete(style)
   local xml = read(dir .. "/" .. name .. ".dtstyle")
   if not xml then return "its edit can't be read", -1 end
-  local on, turn = {}, -1
+  -- the style has every step of the history. what counts is the last one of each module
+  local last, on, turn = {}, {}, -1
   for p in xml:gmatch("<plugin>(.-)</plugin>") do
-    local op, enabled = p:match("<operation>(.-)</operation>"), p:match("<enabled>(.-)</enabled>") == "1"
-    if op then on[op] = enabled end
-    if op == "flip" and enabled then
-      local b = p:match("<op_params>(%x%x)")
-      if b then turn = tonumber(b, 16); if turn > 7 then turn = -1 end end
+    local op, num = p:match("<operation>(.-)</operation>"), tonumber(p:match("<num>(%d+)</num>"))
+    if op and num and num >= (last[op] or -1) then
+      last[op] = num; on[op] = p:match("<enabled>(.-)</enabled>") == "1"
+      if op == "flip" then
+        turn = on[op] and tonumber(p:match("<op_params>(%x%x)") or "ff", 16) or -1
+        if turn > 7 then turn = -1 end
+      end
     end
   end
   local what
@@ -83,7 +89,7 @@ local function inspect(image, dir)
     if on[op] then what = (op == "ashift" or op == "crop") and (what or "straightened") or "other" end
     if what == "other" then break end
   end
-  return what and "already straightened or cropped", turn, what == "straightened"
+  return what and "already straightened or cropped", turn, what == "straightened", on.lens ~= nil
 end
 
 local function export(image, file, size)
@@ -102,22 +108,71 @@ local function apply(image, file)
   return true
 end
 
+local function hex(s) return (s:gsub(".", function(c) return string.format("%02x", c:byte()) end)) end
+
+-- set modules by way of a temporary style: { operation, version, settings, on or off }. without settings, darktable
+-- fills in what it would use for this picture
+local function set_modules(image, dir, name, modules)
+  local file = dir .. "/" .. key(image) .. "-" .. name .. ".dtstyle"
+  local t = { '<?xml version="1.0" encoding="UTF-8"?>\n<darktable_style version="1.0"><info><name>', key(image), "-", name,
+              "</name><description></description></info><style>" }
+  for i, m in ipairs(modules) do
+    t[#t + 1] = "<plugin><num>" .. i - 1 .. "</num><module>" .. m[2] .. "</module><operation>" .. m[1] .. "</operation><op_params>"
+      .. hex(m[3]) .. "</op_params><enabled>" .. (m[4] and 1 or 0) .. "</enabled><blendop_params></blendop_params>"
+      .. "<blendop_version>0</blendop_version><multi_priority>0</multi_priority><multi_name></multi_name>"
+      .. "<multi_name_hand_edited>0</multi_name_hand_edited></plugin>"
+  end
+  t[#t + 1] = "</style></darktable_style>\n"
+  write(file, table.concat(t))
+  local ok = apply(image, file); os.remove(file)
+  return ok
+end
+
+-- settings of rotate and perspective (version 5) and crop (version 3)
+local function ashift(rotation, shift_v, shift_h, shear, aspect)
+  return string.pack("<ffffffffi4i4ffff", rotation, shift_v, shift_h, shear, 28, 1, 0, aspect, 1, 0, 0, 1, 0, 1) .. string.rep("\0", 836)
+end
+local function crop(l, t, r, b) return string.pack("<ffffi4i4", l, t, r, b, -1, -1) end
+
 -- switch rotate and perspective and crop off, to look at the whole picture again
 local function reset_crop(image, dir)
-  local name = key(image) .. "-off"
-  local f = assert(io.open(dir .. "/" .. name .. ".dtstyle", "w"))
-  f:write('<?xml version="1.0" encoding="UTF-8"?>\n<darktable_style version="1.0"><info><name>', name,
-          '</name><description></description></info><style>')
-  local ashift = string.pack("<ffffffffi4i4ffff", 0, 0, 0, 0, 28, 1, 100, 1, 0, 0, 0, 1, 0, 1) .. string.rep("\0", 836)
-  local crop = string.pack("<ffffi4i4", 0, 0, 1, 1, -1, -1)
-  for i, p in ipairs({ { 5, "ashift", ashift }, { 3, "crop", crop } }) do
-    f:write("<plugin><num>", i - 1, "</num><module>", p[1], "</module><operation>", p[2], "</operation><op_params>",
-            (p[3]:gsub(".", function(c) return string.format("%02x", c:byte()) end)),
-            "</op_params><enabled>0</enabled><blendop_params></blendop_params><blendop_version>0</blendop_version>",
-            "<multi_priority>0</multi_priority><multi_name></multi_name><multi_name_hand_edited>0</multi_name_hand_edited></plugin>")
+  return set_modules(image, dir, "off", { { "ashift", 5, ashift(0, 0, 0, 0, 1), false }, { "crop", 3, crop(0, 0, 1, 1), false } })
+end
+
+local function use_lens_correction(image, dir) return set_modules(image, dir, "lens", { { "lens", 10, "", true } }) end
+
+-- what find_edges.py wrote about a picture
+local function recall(file)
+  local s = read(file); if not s then return nil end
+  local f = {}
+  for line in s:gmatch("[^\n]+") do
+    local k, rest = line:match("^(%S+) (.*)$"); f[k] = {}
+    for n in rest:gmatch("%S+") do table.insert(f[k], tonumber(n)) end
   end
-  f:write("</style></darktable_style>\n"); f:close()
-  return apply(image, dir .. "/" .. name .. ".dtstyle")
+  return f
+end
+
+-- the crop for a photo that is now turned to orientation o. crops are stored as seen after turning, so they have to
+-- be moved along when the photo was turned since
+local function crop_for(f, mode, margin, o)
+  local d = mode == "full" and margin + (f.unsure[1] == 1 and UNSURE or 0) or -TIGHT
+  local b, px = mode == "full" and f.outer or f.inner, f.pixel
+  local x1, y1, x2, y2 = b[1] - d * px[1], b[2] - d * px[2], b[3] + d * px[1], b[4] + d * px[2]
+  local was = math.floor(f.orientation[1])
+  if o ~= was then
+    if was & 4 ~= 0 then x1, y1, x2, y2 = y1, x1, y2, x2 end
+    if was & 2 ~= 0 then x1, x2 = 1 - x2, 1 - x1 end
+    if was & 1 ~= 0 then y1, y2 = 1 - y2, 1 - y1 end
+    if o & 2 ~= 0 then x1, x2 = 1 - x2, 1 - x1 end
+    if o & 1 ~= 0 then y1, y2 = 1 - y2, 1 - y1 end
+    if o & 4 ~= 0 then x1, y1, x2, y2 = y1, x1, y2, x2 end
+  end
+  local function fit(v) return math.max(0, math.min(1, v)) end
+  return { fit(x1), fit(y1), fit(x2), fit(y2) }
+end
+
+local function set_crop(image, dir, f, c)
+  return set_modules(image, dir, "set", { { "ashift", 5, ashift(table.unpack(f.ashift)), true }, { "crop", 3, crop(table.unpack(c)), true } })
 end
 
 local function has_tag(image, name)
@@ -133,9 +188,11 @@ local function mark(image, name)
   image:attach_tag(dt.tags.create(name))
 end
 
--- mode is "full" or "tight". returns how many went which way, and a note for each picture.
+-- options: mode ("full" or "tight"), margin (pixels around the photo for full) and lens (lens correction for raws
+-- first). returns how many went which way, and a note for each picture.
 -- progress(finished, text) is called often; when it returns false, no new pictures are started
-local function process(images, mode, progress, dir)
+local function process(images, options, progress, dir)
+  local mode, margin = options.mode, options.margin or 10
   local n = { ok = 0, review = 0, fail = 0, skip = 0 }; local notes = {}
   local waiting, checking, todo, done = {}, {}, 0, 0       -- todo: how many are waiting or checking
   local stopped, heard = false, os.time()
@@ -156,11 +213,12 @@ local function process(images, mode, progress, dir)
       local r = result(dir, id, "detect")
       if r then
         got = true; waiting[id] = nil; a.found = r
-        local file = a.base .. "-" .. mode .. ".dtstyle"
-        if r.status ~= "fail" and apply(a.image, file) then
+        local f = r.status ~= "fail" and recall(a.base)
+        local c = f and crop_for(f, mode, margin, math.floor(f.orientation[1]))
+        if f and set_crop(a.image, dir, f, c) then
           tell("checking " .. a.image.filename)
           a.after = dir .. "/" .. id .. "-after.jpg"; export(a.image, a.after, 1600)
-          submit(dir, id, "verify", { id, a.before, a.after, file }); checking[id] = a
+          submit(dir, id, "verify", { id, a.before, a.after, a.base, table.unpack(c) }); checking[id] = a
         else
           os.remove(a.before); todo = todo - 1; finish(a.image, "fail", r.note, TAG_FAIL)
         end
@@ -198,19 +256,27 @@ local function process(images, mode, progress, dir)
   for i, image in ipairs(images) do
     if stopped then break end
     local base = STORE .. "/" .. key(image)
-    if (has_tag(image, TAG_DONE) or has_tag(image, TAG_REVIEW)) and read(base .. "-" .. mode .. ".dtstyle") then
-      -- found before: only switch between full and tight
-      tell("switching " .. image.filename)
-      if apply(image, base .. "-" .. mode .. ".dtstyle") then finish(image, "ok", "switched to " .. mode)
+    local known = (has_tag(image, TAG_DONE) or has_tag(image, TAG_REVIEW)) and recall(base)
+    local busy, turn, ours, lens = inspect(image, dir)
+    local want_lens = options.lens and image.is_raw and not lens
+    if known then
+      -- how it is turned now. if only the file says so, that has to be how it was measured as well
+      local now = turn >= 0 and turn or known.auto[1] == 1 and math.floor(known.orientation[1]) or nil
+      if want_lens or not now or not (ours or not busy) then known = nil else known.now = now end
+    end
+    if known then
+      -- found before: only change the crop
+      tell("changing " .. image.filename)
+      if set_crop(image, dir, known, crop_for(known, mode, margin, known.now)) then finish(image, "ok", "changed to " .. mode)
       else finish(image, "fail", "settings could not be applied") end
     else
-      local busy, turn, ours = inspect(image, dir)
-      -- cropped by an earlier version of this script: do it again
+      -- cropped by this script, but it has to be done again
       if busy and ours and (has_tag(image, TAG_DONE) or has_tag(image, TAG_REVIEW)) and reset_crop(image, dir) then busy = nil end
       local id = tostring(i); local before = dir .. "/" .. id .. "-before.jpg"
       if busy then finish(image, "skip", busy)
       else
         tell("exporting " .. image.filename)
+        if want_lens then use_lens_correction(image, dir) end
         if export(image, before, 0) then
           submit(dir, id, "detect", { id, before, tostring(turn), image.path .. "/" .. image.filename, base })
           if todo == 0 then heard = os.time() end
@@ -225,9 +291,9 @@ local function process(images, mode, progress, dir)
   return n, notes
 end
 
-function M.process(images, mode, progress)
+function M.process(images, options, progress)
   local dir = start_finder()
-  local ok, n, notes = pcall(process, images, mode, progress, dir)
+  local ok, n, notes = pcall(process, images, options, progress, dir)
   write(dir .. "/stop", "")                                -- the edge finder removes the folder with the exports
   if not ok then error(n, 0) end
   return n, notes
@@ -244,6 +310,18 @@ local mode = dt.new_widget("combobox") {
   changed_callback = function(w) dt.preferences.write("photo_extract", "mode", "integer", w.selected) end,
   "full", "tight" }
 
+local margin = dt.new_widget("slider") {
+  label = "margin for full", tooltip = "pixels of background to keep around the photo. tight does not use it",
+  soft_min = 0, soft_max = 100, hard_min = 0, hard_max = 500, step = 1, digits = 0 }
+-- set once the slider knows its range, or it is rounded to a step of the wrong size
+margin.value = tonumber(dt.preferences.read("photo_extract", "margin", "string")) or 10
+
+local lens = dt.new_widget("check_button") {
+  label = "lens correction first (raws)",
+  tooltip = "switch on lens correction before looking for the edges. only for raw files where it has not been set yet",
+  value = dt.preferences.read("photo_extract", "lens", "bool"),
+  clicked_callback = function(w) dt.preferences.write("photo_extract", "lens", "bool", w.value) end }
+
 local button = dt.new_widget("button") {
   label = "extract photos",
   tooltip = "straighten and crop the selected pictures. pictures that are already cropped or straightened are skipped",
@@ -252,9 +330,10 @@ local button = dt.new_widget("button") {
     local images = {}; for _, i in ipairs(dt.gui.action_images) do images[#images + 1] = i end
     if #images == 0 then dt.print("no photos selected"); return end
     busy = true
+    local keep = math.floor(margin.value + .5); dt.preferences.write("photo_extract", "margin", "string", tostring(keep))
     local stop = false
     local job = dt.gui.create_job("extracting photos", true, function(j) stop = true; j.valid = false end)
-    local ok, n = pcall(M.process, images, mode.value, function(done, text)
+    local ok, n = pcall(M.process, images, { mode = mode.value, margin = keep, lens = lens.value }, function(done, text)
       if stop then status.label = "stopping: finishing the photos already started"; return false end
       job.percent = done / #images; status.label = string.format("%d of %d done, %s", done, #images, text); return true
     end)
@@ -273,7 +352,7 @@ local function install()
   M.installed = true
   dt.register_lib("photo_extract", "photo extract", true, false,
     { [dt.gui.views.lighttable] = { "DT_UI_CONTAINER_PANEL_RIGHT_CENTER", 90 } },
-    dt.new_widget("box") { orientation = "vertical", mode, button, status }, nil, nil)
+    dt.new_widget("box") { orientation = "vertical", mode, margin, lens, button, status }, nil, nil)
 end
 
 if dt.gui.current_view().id == "lighttable" then install()
@@ -283,7 +362,7 @@ else
   end)
 end
 
-M.button, M.mode = button, mode
+M.button, M.mode, M.margin, M.lens = button, mode, margin, lens
 
 -- for darktable's script manager: switching the script off hides the panel
 local function visible(on) if M.installed then dt.gui.libs["photo_extract"].visible = on end end

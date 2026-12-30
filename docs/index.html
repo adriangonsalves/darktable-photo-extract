@@ -66,7 +66,7 @@ footer{border-top:1px solid var(--line);margin-top:64px;padding-top:20px;padding
 <div><b>Picture</b><img src="images/print.jpg" alt="A print of a mountain railway lying slightly tilted on a patterned cloth." loading="lazy"></div>
 <div><b>Full</b><img src="images/full.jpg" alt="The whole print, straightened, with a thin strip of the cloth around it." loading="lazy"></div>
 <div><b>Tight</b><img src="images/tight.jpg" alt="The straightened print without any cloth." loading="lazy"></div>
-</div><figcaption>Full keeps the whole print and a thin strip of background. Tight shows no background and trims a sliver of the print.</figcaption></figure>
+</div><figcaption>Full keeps the whole print and a strip of background. Tight shows no background and trims a sliver of the print.</figcaption></figure>
 
 <h2 id="install">Install</h2>
 <p>You need darktable 5.8 or newer on macOS or Linux, and Python 3.10 or newer (or <a href="https://docs.astral.sh/uv/">uv</a>). <a href="https://exiftool.org">exiftool</a> is recommended: it is used to read which way the camera was turned. It has been tested on macOS, but not on Linux. Windows is not supported.</p>
@@ -83,11 +83,16 @@ If your settings are not in <code>~/.config/darktable</code>, add the folder: <c
 
 <h2 id="use">Use</h2>
 <ol>
-<li>If you want lens correction, switch it on first. Doing it afterwards moves the edges slightly.</li>
 <li>Select the pictures in the lighttable. Each should show one photo or document.</li>
-<li>Choose <strong>full</strong> or <strong>tight</strong> and click <strong>extract photos</strong>.</li>
+<li>Choose the settings, explained below, and click <strong>extract photos</strong>.</li>
 <li>When it has finished, open the <strong>collections</strong> panel, choose <strong>tag</strong> and look at <strong>photo extract</strong>.</li>
 </ol>
+<figure><img src="images/panel.jpg" width="580" height="260" style="max-width:420px" alt="The photo extract panel: crop, margin for full, lens correction first, and the extract photos button." loading="lazy"></figure>
+<ul>
+<li><strong>crop:</strong> full or tight.</li>
+<li><strong>margin for full:</strong> how many pixels of background to keep around the photo. The default is 10.</li>
+<li><strong>lens correction first:</strong> switches on darktable's lens correction before looking for the edges. It only does this for raw files where lens correction has not been set yet. If you correct the lens yourself, do it before extracting, because doing it afterwards moves the edges slightly.</li>
+</ul>
 <div class="wide"><table>
 <tr><th>Tag</th><th>Meaning</th></tr>
 <tr><td>done</td><td>All four edges are clear and the result was checked.</td></tr>
@@ -96,6 +101,8 @@ If your settings are not in <code>~/.config/darktable</code>, add the folder: <c
 </table></div>
 <figure class="shot"><img src="images/review.jpg" width="1200" height="723" alt="The collections panel set to tag, with photo extract, needs review selected. One print is shown." loading="lazy">
 <figcaption>Choosing the tag <strong>needs review</strong> in the collections panel shows only the doubtful photos.</figcaption></figure>
+<p><strong>Change the crop or margin later</strong> by selecting the photos and running it again with other settings. This is nearly instant.</p>
+<p><strong>Turned a photo in the lighttable?</strong> Run it again as well. The rotate buttons there turn the photo but leave the crop where it was, which is a fault in darktable (seen in 5.8.0). Running the panel again puts the crop back in place. The <em>orientation</em> module in the darkroom does not have this problem.</p>
 <p>To correct a crop, change <em>crop</em> or <em>rotate and perspective</em> in the darkroom. Don't run the panel on that photo again, because it would replace your correction. Pictures you cropped yourself beforehand are skipped.</p>
 
 <h3>Photographing prints</h3>
@@ -140,7 +147,7 @@ If your settings are not in <code>~/.config/darktable</code>, add the folder: <c
 </figure>
 
 <h3>3. Turn the corners into settings</h3>
-<p>It works out the five <em>rotate and perspective</em> settings that make the four corners a rectangle: rotation, two lens shifts, shear and aspect. The crop follows from the curves. Full goes just outside the outermost point of each side, and tight just inside the innermost point. The distance is about 0.2 % of the picture's width, or three times that for full on a doubtful photo.</p>
+<p>It works out the five <em>rotate and perspective</em> settings that make the four corners a rectangle: rotation, two lens shifts, shear and aspect. The crop follows from the curves. Full goes outside the outermost point of each side by the margin you chose, plus 20 pixels for a doubtful photo. Tight goes 10 pixels inside the innermost point.</p>
 
 <h3>4. Check the result</h3>
 <p>darktable exports the result once more, smaller, and it is compared with what the settings should show. A photo is marked for review if:</p>
@@ -172,7 +179,7 @@ If your settings are not in <code>~/.config/darktable</code>, add the folder: <c
 <div class="wide"><table>
 <tr><th>What you see</th><th>What to try</th></tr>
 <tr><td>The panel is missing</td><td>Switch it on in the <strong>scripts</strong> panel. Start darktable with <code>darktable -d lua</code> to see messages.</td></tr>
-<tr><td>“The edge finder stopped”</td><td>Run <code>./install.sh</code> again, then look at <code>photo_extract/v2/error.txt</code> in darktable's settings folder.</td></tr>
+<tr><td>“The edge finder stopped”</td><td>Run <code>./install.sh</code> again, then look at <code>photo_extract/v3/error.txt</code> in darktable's settings folder.</td></tr>
 <tr><td>A photo is skipped</td><td>It already has a crop or perspective correction. Switch that off first.</td></tr>
 </table></div>
 <p>Exports are deleted as soon as each photo is finished. If darktable is closed or crashes, the rest are removed after about 5 minutes.</p>
