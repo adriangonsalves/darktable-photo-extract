@@ -2,7 +2,7 @@
 """Find the photo or document in each picture and work out the darktable settings
 (rotate and perspective + crop) that flatten it.
 
-  find_edges.py serve <folder> <error file>
+  find_edges.py serve <folder> [error file]
       works on one picture after another while darktable exports the next:
         <id>.detect.job    id, exported picture, orientation (-1 = from the file), original file, file to write
         <id>.verify.job    id, picture before, picture after, file written by detect, the crop that was set (4 numbers)
@@ -464,9 +464,9 @@ def serve(folder):
     if os.path.basename(folder).startswith('photo-extract-'): shutil.rmtree(folder, ignore_errors=True)
 
 if __name__ == '__main__':
-    if len(sys.argv) != 4 or sys.argv[1] != 'serve': sys.exit(__doc__)
-    try: os.remove(sys.argv[3])
-    except OSError: pass
+    if len(sys.argv) not in (3, 4) or sys.argv[1] != 'serve': sys.exit(__doc__)
+    errors = sys.argv[3] if len(sys.argv) == 4 else os.devnull
+    if errors != os.devnull and os.path.exists(errors): os.remove(errors)
     try: serve(sys.argv[2])
     except Exception:
-        with open(sys.argv[3], 'w', encoding='utf-8') as f: traceback.print_exc(file=f)
+        with open(errors, 'w', encoding='utf-8') as f: traceback.print_exc(file=f)
