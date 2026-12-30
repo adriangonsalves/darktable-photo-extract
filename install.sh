@@ -21,8 +21,6 @@ else
 fi
 "$here/venv/bin/python" -c 'import cv2, numpy, PIL.ImageCms'
 
-command -v exiftool >/dev/null || echo "Note: exiftool was not found. Without it, photos taken with the camera turned are marked for review."
-
 start="dofile(\"$here/photo_extract.lua\")"
 if [ -f "$config/lua/tools/script_manager.lua" ]; then
   # this settings folder has its own copy of the darktable scripts: add one more script to it

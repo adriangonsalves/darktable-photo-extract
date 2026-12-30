@@ -69,7 +69,20 @@ footer{border-top:1px solid var(--line);margin-top:64px;padding-top:20px;padding
 </div><figcaption>Full keeps the whole print and a strip of background. Tight shows no background and trims a sliver of the print.</figcaption></figure>
 
 <h2 id="install">Install</h2>
-<p>You need darktable 5.8 or newer on macOS or Linux, and Python 3.10 or newer (or <a href="https://docs.astral.sh/uv/">uv</a>). <a href="https://exiftool.org">exiftool</a> is recommended: it is used to read which way the camera was turned. It has been tested on macOS, but not on Linux. Windows is not supported.</p>
+<p>You need darktable 5.8 or newer on Windows, macOS or Linux. It has been tested on macOS. Windows support is new: an automatic test runs the panel in darktable 5.8.0 for Windows, but it has had little everyday use. It has not been tested on Linux.</p>
+
+<h3>Windows</h3>
+<ol>
+<li>Start darktable once, so that it creates its settings folder, and close it again.</li>
+<li>Download <a href="https://github.com/adriangonsalves/darktable-photo-extract/archive/refs/heads/main.zip">the files</a>, right-click the zip file and choose <strong>Extract All</strong>. Pick a folder where it can stay, such as <code>C:\photo-extract</code>.</li>
+<li>In that folder, double-click <strong>install.bat</strong>. If Windows shows a warning, choose <strong>More info</strong> and <strong>Run anyway</strong>. It downloads Python and a few packages into this folder and adds the panel to darktable.</li>
+<li>Start darktable. <strong>photo extract</strong> is in the right panel of the lighttable.</li>
+</ol>
+<p>If your settings are not in <code>%LOCALAPPDATA%\darktable</code>, start the installer from a command prompt with the right folder: <code>install.bat "D:\my settings"</code></p>
+<p>darktable for Windows can't run scripts from folders with accented or other non-English letters in their names. That includes your user folder, if your user name has such letters. A small black window appears for a moment each time you click <strong>extract photos</strong>, which is normal.</p>
+
+<h3>macOS and Linux</h3>
+<p>You also need Python 3.10 or newer, or <a href="https://docs.astral.sh/uv/">uv</a>.</p>
 <ol>
 <li>Close darktable.</li>
 <li>Download the files to a folder where they can stay, and run the installer:
@@ -77,9 +90,12 @@ footer{border-top:1px solid var(--line);margin-top:64px;padding-top:20px;padding
 cd darktable-photo-extract
 ./install.sh</code></pre>
 If your settings are not in <code>~/.config/darktable</code>, add the folder: <code>./install.sh /path/to/settings</code></li>
-<li>Start darktable. If you don't see <strong>photo extract</strong> in the right panel of the lighttable, open the <strong>scripts</strong> panel at the bottom left and switch it on there.</li>
+<li>Start darktable.</li>
 </ol>
-<p><strong>To update,</strong> run <code>git pull</code> in the folder and restart darktable. <strong>To remove it,</strong> delete <code>lua/contrib/photo_extract.lua</code> from darktable's settings folder, or the <code>photo_extract.lua</code> line from its <code>luarc</code> file. Your crops stay.</p>
+
+<h3>Afterwards</h3>
+<p>If you don't see the panel, open the <strong>scripts</strong> panel at the bottom left of the lighttable and switch on <strong>photo extract</strong>.</p>
+<p><strong>To update,</strong> run <code>git pull</code> in the folder, or download the files again and replace the old ones, then restart darktable. <strong>To remove it,</strong> delete <code>lua/contrib/photo_extract.lua</code> from darktable's settings folder, or the <code>photo_extract.lua</code> line from its <code>luarc</code> file. Your crops stay.</p>
 
 <h2 id="use">Use</h2>
 <ol>
@@ -179,7 +195,7 @@ If your settings are not in <code>~/.config/darktable</code>, add the folder: <c
 <div class="wide"><table>
 <tr><th>What you see</th><th>What to try</th></tr>
 <tr><td>The panel is missing</td><td>Switch it on in the <strong>scripts</strong> panel. Start darktable with <code>darktable -d lua</code> to see messages.</td></tr>
-<tr><td>“The edge finder stopped”</td><td>Run <code>./install.sh</code> again, then look at <code>photo_extract/v3/error.txt</code> in darktable's settings folder.</td></tr>
+<tr><td>“The edge finder stopped”</td><td>Run the installer again, then look at <code>photo_extract/v3/error.txt</code> in darktable's settings folder.</td></tr>
 <tr><td>A photo is skipped</td><td>It already has a crop or perspective correction. Switch that off first.</td></tr>
 </table></div>
 <p>Exports are deleted as soon as each photo is finished. If darktable is closed or crashes, the rest are removed after about 5 minutes.</p>

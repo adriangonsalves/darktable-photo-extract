@@ -14,12 +14,33 @@ It is made for old prints photographed with a camera: select hundreds, click onc
 
 ## What you need
 
-- darktable 5.8 or newer with Lua scripts, on macOS or Linux. It has been tested with 5.8.0 and a 5.9 build on
-  macOS. It has not been tested on Linux, and does not support Windows.
-- Python 3.10 or newer. If you have [uv](https://docs.astral.sh/uv/), the installer uses that instead.
-- [exiftool](https://exiftool.org), recommended. It is used to read which way the camera was turned.
+- darktable 5.8 or newer with Lua scripts, on Windows, macOS or Linux.
+- On macOS and Linux, Python 3.10 or newer, or [uv](https://docs.astral.sh/uv/). On Windows, the installer takes care of
+  Python.
 
-## Install
+It has been tested with 5.8.0 and a 5.9 build on macOS. Windows support is new: an automatic test runs the panel in
+darktable 5.8.0 for Windows, but it has had little everyday use. It has not been tested on Linux.
+
+## Install on Windows
+
+1. Start darktable once, so that it creates its settings folder, and close it again.
+2. Download [the files](https://github.com/adriangonsalves/darktable-photo-extract/archive/refs/heads/main.zip), right-click
+   the zip file and choose **Extract All**. Pick a folder where it can stay, such as `C:\photo-extract`. The panel runs
+   from there.
+3. In that folder, double-click **install.bat**. If Windows shows a warning, choose **More info** and **Run anyway**. It
+   downloads Python and a few packages into this folder and adds the panel to darktable.
+4. Start darktable. **photo extract** is in the right panel of the lighttable. If you don't see it, open the **scripts**
+   panel at the bottom left and switch it on there.
+
+If your settings are not in `%LOCALAPPDATA%\darktable`, start the installer from a command prompt with the right folder:
+`install.bat "D:\my settings"`
+
+darktable for Windows can't run scripts from folders with accented or other non-English letters in their names. That
+includes your user folder, if your user name has such letters.
+
+A small black window appears for a moment each time you click **extract photos**. That is normal.
+
+## Install on macOS and Linux
 
 1. Close darktable.
 2. Download this repository to a folder where it can stay. The panel runs from there.
@@ -40,10 +61,12 @@ It is made for old prints photographed with a camera: select hundreds, click onc
 4. Start darktable. If you don't see **photo extract** in the right panel of the lighttable, open the **scripts**
    panel at the bottom left and switch it on there.
 
-**Update:** run `git pull`, then restart darktable.
+## Update, move or remove
 
-**Move the folder:** run `./install.sh` again from the new place. If your settings use `luarc`, first delete the old
-line that contains `photo_extract.lua`.
+**Update:** run `git pull`, or download the files again and replace the old ones, then restart darktable.
+
+**Move the folder:** run the installer again from the new place. If your settings use `luarc`, first delete the old line
+that contains `photo_extract.lua`.
 
 **Remove:** delete `lua/contrib/photo_extract.lua` from darktable's settings folder, or the `photo_extract.lua` line
 from its `luarc` file. Your crops stay.
@@ -177,14 +200,15 @@ seconds on a laptop.
 | What you see | What to try |
 |---|---|
 | The panel is missing | Switch it on in the **scripts** panel. Start darktable with `darktable -d lua` to see messages. |
-| Everything is "not found", "the edge finder stopped" | Run `./install.sh` again, then look at `photo_extract/v3/error.txt` in the settings folder. |
+| Everything is "not found", "the edge finder stopped" | Run the installer again, then look at `photo_extract/v3/error.txt` in the settings folder. |
 | A photo is skipped | It already has a crop or perspective correction. Switch that off first. |
 
 ## Files
 
 - `photo_extract.lua`: the panel in darktable
 - `find_edges.py`: finds the edges and works out the settings
-- `install.sh`: sets up Python and adds the panel
+- `install.sh`, `install.bat` and `install.ps1`: set up Python and add the panel
+- `tests/` and `.github/`: the automatic test on Windows
 - `docs/`: the web page
 
 ## Pictures

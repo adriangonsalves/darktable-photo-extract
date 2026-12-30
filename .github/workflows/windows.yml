@@ -2,7 +2,8 @@ name: windows
 on:
   workflow_dispatch:
   push:
-    branches: [windows]
+    branches: [main, windows]
+    paths: ['**.lua', '**.py', 'install.*', 'requirements.txt', '.github/**']
 permissions:
   contents: read
 jobs:
@@ -12,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        folder: ['photo extract (test)', 'José 100% & co']
+        folder: ['photo extract (test)', '100% & co']
     env:
       PE_FOLDER: ${{ matrix.folder }}
     steps:
@@ -39,6 +40,10 @@ jobs:
           cmd /c "`"$base\tool\install.bat`" `"$base\cfg`""
           Get-Content "$base\cfg\luarc"
           if (-not (Test-Path "$base\tool\venv\Scripts\pythonw.exe")) { throw 'no pythonw' }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\José" | Out-Null
+          cmd /c "`"$base\tool\install.bat`" `"$env:RUNNER_TEMP\José`""
+          if ($LASTEXITCODE -ne 1) { throw 'should have refused this folder' }
+          $global:LASTEXITCODE = 0
       - name: Run the panel in darktable
         timeout-minutes: 7
         shell: pwsh

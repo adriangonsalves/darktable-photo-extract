@@ -9,6 +9,17 @@ if (-not (Test-Path -LiteralPath $Config -PathType Container)) {
   exit 1
 }
 
+# darktable's scripts can't open files in such folders on Windows
+foreach ($folder in $here, $Config) {
+  if ($folder -cmatch '[^\x20-\x7E]') {
+    Write-Host "darktable for Windows can't run scripts from a folder with accented or other non-English letters:"
+    Write-Host "  $folder"
+    if ($folder -eq $here) { Write-Host 'Move this folder, for example to C:\photo-extract, and run install.bat again.' }
+    else { Write-Host 'Start darktable with --configdir and a folder without such letters, then run install.bat with that folder.' }
+    exit 1
+  }
+}
+
 # uv downloads Python and the packages. it is only put in this folder
 $uv = Get-Command uv -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
 if (-not $uv) {
