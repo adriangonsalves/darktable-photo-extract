@@ -8,18 +8,21 @@ permissions:
 jobs:
   panel:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install darktable
+        timeout-minutes: 6
         shell: pwsh
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           gh release download release-5.8.0 --repo darktable-org/darktable --pattern 'darktable-*-win64.exe' --dir "$env:RUNNER_TEMP"
           $f = Get-ChildItem "$env:RUNNER_TEMP\darktable-*-win64.exe"
-          Start-Process $f.FullName -ArgumentList '/S' -Wait
+          $p = Start-Process $f.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -PassThru
+          if (-not $p.WaitForExit(240000)) { throw 'the darktable installer did not finish' }
           Get-ChildItem 'C:\Program Files\darktable\bin\darktable.exe' | Select-Object FullName, Length
       - name: Install the panel in folders with awkward names
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $base = "$env:RUNNER_TEMP\photo extract (test)"
@@ -31,6 +34,7 @@ jobs:
           Get-Content "$base\cfg\luarc"
           if (-not (Test-Path "$base\tool\venv\Scripts\pythonw.exe")) { throw 'no pythonw' }
       - name: Run the panel in darktable
+        timeout-minutes: 7
         shell: pwsh
         run: |
           $base = "$env:RUNNER_TEMP\photo extract (test)"
