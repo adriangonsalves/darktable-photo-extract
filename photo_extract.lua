@@ -303,15 +303,21 @@ end
 
 local busy = false
 local status = dt.new_widget("label") { label = "select photos, then extract", halign = "start" }
+local margin                -- only full uses it, so it is hidden for tight
+local function show_margin(mode) margin.visible = mode.value ~= "tight" end
+
 local mode = dt.new_widget("combobox") {
   label = "crop",
   tooltip = "full: keep the whole photo, with a thin strip of background\ntight: no background, trims a sliver of the photo",
   value = math.max(1, dt.preferences.read("photo_extract", "mode", "integer")),
-  changed_callback = function(w) dt.preferences.write("photo_extract", "mode", "integer", w.selected) end,
+  changed_callback = function(w)
+    dt.preferences.write("photo_extract", "mode", "integer", w.selected)
+    if margin then show_margin(w) end
+  end,
   "full", "tight" }
 
-local margin = dt.new_widget("slider") {
-  label = "margin for full", tooltip = "pixels of background to keep around the photo. tight does not use it",
+margin = dt.new_widget("slider") {
+  label = "margin", tooltip = "pixels of background to keep around the photo",
   soft_min = 0, soft_max = 100, hard_min = 0, hard_max = 500, step = 1, digits = 0 }
 -- set once the slider knows its range, or it is rounded to a step of the wrong size
 margin.value = tonumber(dt.preferences.read("photo_extract", "margin", "string")) or 10
@@ -353,6 +359,7 @@ local function install()
   dt.register_lib("photo_extract", "photo extract", true, false,
     { [dt.gui.views.lighttable] = { "DT_UI_CONTAINER_PANEL_RIGHT_CENTER", 90 } },
     dt.new_widget("box") { orientation = "vertical", mode, margin, lens, button, status }, nil, nil)
+  show_margin(mode)         -- after the panel is built, which shows everything in it
 end
 
 if dt.gui.current_view().id == "lighttable" then install()

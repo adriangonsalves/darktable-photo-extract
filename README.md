@@ -53,7 +53,7 @@ from its `luarc` file. Your crops stay.
 1. Select the pictures in the lighttable. Each should show **one** photo or document.
 2. Choose the settings:
    - **crop:** *full* or *tight*.
-   - **margin for full:** how many pixels of background to keep around the photo. The default is 10.
+   - **margin:** (full only) how many pixels of background to keep around the photo. The default is 10.
    - **lens correction first (raws):** switches on darktable's lens correction before looking for the edges. It only
      does this for raw files where lens correction has not been set yet. If you correct the lens yourself, do it before
      extracting, because doing it afterwards moves the edges slightly.
