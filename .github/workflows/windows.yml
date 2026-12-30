@@ -9,6 +9,12 @@ jobs:
   panel:
     runs-on: windows-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: ['photo extract (test)', 'José 100% & co']
+    env:
+      PE_FOLDER: ${{ matrix.folder }}
     steps:
       - uses: actions/checkout@v4
       - name: Install darktable
@@ -25,7 +31,7 @@ jobs:
         timeout-minutes: 5
         shell: pwsh
         run: |
-          $base = "$env:RUNNER_TEMP\photo extract (test)"
+          $base = "$env:RUNNER_TEMP\$env:PE_FOLDER"
           New-Item -ItemType Directory -Force "$base\cfg","$base\cache","$base\pics","$base\out","$base\tmp dir" | Out-Null
           Copy-Item -Recurse . "$base\tool"
           cmd /c "`"$base\tool\install.bat`" `"$base\cfg`""
@@ -37,9 +43,9 @@ jobs:
         timeout-minutes: 7
         shell: pwsh
         run: |
-          $base = "$env:RUNNER_TEMP\photo extract (test)"
+          $base = "$env:RUNNER_TEMP\$env:PE_FOLDER"
           & "$base\tool\venv\Scripts\python.exe" -c "import sys; from PIL import Image; im=Image.open(r'docs\images\print.jpg').resize((3000,2000)); b=sys.argv[1]; im.save(b+r'\one.jpg',quality=93); im.transpose(Image.Transpose.ROTATE_180).save(b+r'\two.jpg',quality=93); e=Image.Exif(); e[0x112]=6; im.save(b+r'\turned.jpg',quality=93,exif=e); Image.new('RGB',(3000,2000),(150,150,150)).save(b+r'\empty.jpg')" "$base\pics"
-          (Get-Content "$base\cfg\luarc") -replace '^dofile', 'PANEL = dofile' | Set-Content "$base\cfg\luarc"
+          (Get-Content "$base\cfg\luarc") -replace '^dofile', 'PANEL = dofile' | Set-Content -Encoding utf8NoBOM "$base\cfg\luarc"
           $env:PE_OUT = "$base\out"; $env:TMP = "$base\tmp dir"; $env:TEMP = $env:TMP
           $env:PE_PICTURES = ('one','two','turned','empty' | ForEach-Object { "$base\pics\$_.jpg" }) -join ';'
           $lua = "dofile('" + ("$base\tool\tests\run_in_darktable.lua" -replace '\\','/') + "')"
@@ -55,4 +61,4 @@ jobs:
           if ((Select-String 'RESULT' out\log.txt | Where-Object { $_ -match 'ok (\d+) review (\d+) fail 1 skip 0' -and [int]$Matches[1] + [int]$Matches[2] -eq 3 }).Count -ne 3) { Write-Host 'not the expected result'; exit 1 }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: results, path: out, if-no-files-found: ignore }
+        with: { name: 'results ${{ strategy.job-index }}', path: out, if-no-files-found: ignore }
